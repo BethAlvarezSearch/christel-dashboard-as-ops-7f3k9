@@ -50,9 +50,18 @@ section[hidden]{display:none}
 .btn{background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:6px 11px;cursor:pointer;font-weight:500;font-size:13px}
 .btn:hover{background:var(--surface2)}
 .btn.sm{padding:4px 9px;font-size:12.5px}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.pri:hover{background:var(--ink);opacity:.86}
 .muted{color:var(--ink3)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 15px;border-radius:8px;font-size:13.5px;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 #toast[hidden]{display:none}
+#shareline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 16px;padding:9px 12px;border:1px solid var(--line);border-left:3px solid var(--ink3);border-radius:8px;background:var(--surface);font-size:13px;color:var(--ink2)}
+#shareline[hidden]{display:none}
+#shareline.on{border-left-color:var(--good)}
+#shareline.off{border-left-color:var(--warn)}
+#shareline.bad{border-left-color:var(--crit)}
+#shareline b{color:var(--ink);font-weight:600}
+#shareline .sp{flex:1}
 </style>
 
 <header>
@@ -65,6 +74,8 @@ section[hidden]{display:none}
 </header>
 
 <div class="wrap">
+
+<div id="shareline" hidden></div>
 
 <!-- OVERVIEW -->
 <section id="v-over" class="pad">
@@ -189,7 +200,7 @@ section[hidden]{display:none}
   <div class="addwrap" id="addwrap">
     <button class="addtog" type="button" id="addtog"><span>Add a topic</span><span class="h" id="addcount"></span></button>
     <div class="addbody">
-      <p style="margin:0 0 12px;font-size:12.5px;color:var(--ink3)">Saved in your own browser, not shared with anyone. Use <b>Copy this brief</b> on the card afterwards to send it on.</p>
+      <p style="margin:0 0 12px;font-size:12.5px;color:var(--ink3)">Added topics are shared with Christel and Chris, the same as the calendar. Use <b>Copy this brief</b> on the card afterwards to send one on.</p>
       <form class="addgrid" id="addform">
         <div class="full"><label class="lbl" for="a-title">Title</label><input type="text" id="a-title" required placeholder="The claim or question, as you would say it out loud"></div>
         <div class="full"><label class="lbl" for="a-hook">Opening hook</label><input type="text" id="a-hook" placeholder="The first line a reader sees"></div>
@@ -281,7 +292,7 @@ section[hidden]{display:none}
   .legend span{display:inline-flex;align-items:center;gap:6px}
   .legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
   </style>
-  <div class="note"><b>This calendar lives in your browser, not on a server.</b> What you schedule here is yours alone and will not appear for Christel or Chris. Use <b>Copy this view</b> to put the plan somewhere the three of you share.</div>
+  <div class="note"><b>Two posts a week each, planned together.</b> Scheduling something saves it for Beth, Christel and Chris alike, so check the strip at the top of the page before you assume a change has reached the others. Nothing here posts anything to LinkedIn.</div>
   <div class="calbar">
     <div class="calrange" id="c-range"></div>
     <div class="seg"><button type="button" data-cv="week" aria-pressed="true">Week</button><button type="button" data-cv="month" aria-pressed="false">Month</button></div>
@@ -389,13 +400,294 @@ function saveSL() { try { localStorage.setItem('alvarez.shortlist', JSON.stringi
 var state = { view: 'over', q: '', v: '', p: '', r: '', c: '', star: false, src: false, open: {} };
 var cal = { mode: 'week', exec: '', anchor: null };
 
-/* ---- browser-local store ---- */
+/* ---- store ----
+   The calendar and any topics someone adds are shared: they live on a small
+   backend so Beth, Christel and Chris all see the same thing. Reading is open
+   to anyone with the link. Saving needs the shared passphrase, which is held
+   by the backend and never appears in this page.
+
+   Shortlist stars stay in this browser, because they are personal.
+
+   If the backend is not configured or cannot be reached, the page keeps
+   working against this browser's own copy and says so plainly, so nobody
+   believes they are sharing when they are not.
+*/
 function lsGet(k, dflt) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? dflt : v; } catch (e) { return dflt; } }
-function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Your browser would not save that.'); return false; } }
-var ADDED = lsGet('alvarez.added', []);
-var SLOTS = lsGet('alvarez.slots', {});
-function saveAdded() { lsSet('alvarez.added', ADDED); }
-function saveSlots() { lsSet('alvarez.slots', SLOTS); }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+
+var ADDED = [], SLOTS = {};
+var BASE = { slots: {}, added: [] };           // what we believe the backend holds
+var SH = {
+  api: '',          // endpoint, from hub-config.json
+  on: false,        // talking to the backend
+  loaded: false,    // finished the first read
+  rev: 0,
+  at: '',           // when it was last saved
+  by: '',           // who last saved it
+  note: '',         // why we are not sharing, when we are not
+  saving: false,
+  dirty: false,
+  pending: null
+};
+
+function clone(x) { return JSON.parse(JSON.stringify(x)); }
+function who() { return lsGet('alvarez.who', '') || ''; }
+function pass() { return lsGet('alvarez.pass', '') || ''; }
+
+/* this browser's copy, used before the first read lands and whenever the
+   backend is out of reach */
+function cacheSave() { lsSet('alvarez.cache', { rev: SH.rev, slots: SLOTS, added: ADDED, at: SH.at, by: SH.by }); }
+(function cacheLoad() {
+  var c = lsGet('alvarez.cache', null);
+  if (c && c.slots) {
+    SLOTS = c.slots || {}; ADDED = c.added || [];
+    SH.rev = c.rev || 0; SH.at = c.at || ''; SH.by = c.by || '';
+  } else {
+    // anything scheduled before this page learned to share
+    SLOTS = lsGet('alvarez.slots', {}) || {};
+    ADDED = lsGet('alvarez.added', []) || [];
+  }
+  BASE = { slots: clone(SLOTS), added: clone(ADDED) };
+})();
+
+/* what has changed here since the backend last confirmed a state, so a save
+   that lands on top of someone else's can be replayed rather than lost */
+function deltaSlots() {
+  var up = {}, del = [];
+  Object.keys(SLOTS).forEach(function (k) {
+    if (JSON.stringify(SLOTS[k]) !== JSON.stringify(BASE.slots[k])) up[k] = SLOTS[k];
+  });
+  Object.keys(BASE.slots).forEach(function (k) { if (!SLOTS[k]) del.push(k); });
+  return { up: up, del: del };
+}
+function deltaAdded() {
+  var was = {}, now = {};
+  BASE.added.forEach(function (o) { was[o.ref] = o; });
+  ADDED.forEach(function (o) { now[o.ref] = o; });
+  var up = [], del = [];
+  ADDED.forEach(function (o) { if (JSON.stringify(o) !== JSON.stringify(was[o.ref])) up.push(o); });
+  BASE.added.forEach(function (o) { if (!now[o.ref]) del.push(o.ref); });
+  return { up: up, del: del };
+}
+
+/* take the backend's version as the floor and put our own changes back on top */
+function rebase(server) {
+  var ds = deltaSlots(), da = deltaAdded();
+  var s = clone(server.slots || {});
+  ds.del.forEach(function (k) { delete s[k]; });
+  Object.keys(ds.up).forEach(function (k) { s[k] = ds.up[k]; });
+  var a = (server.added || []).slice();
+  da.del.forEach(function (ref) { a = a.filter(function (o) { return o.ref !== ref; }); });
+  da.up.forEach(function (o) {
+    var at = -1;
+    for (var i = 0; i < a.length; i++) if (a[i].ref === o.ref) at = i;
+    if (at >= 0) a[at] = o; else a.push(o);
+  });
+  SLOTS = s; ADDED = a;
+  SH.rev = Number(server.rev || 0);
+  BASE = { slots: clone(server.slots || {}), added: clone(server.added || []) };
+  hydrateAdded();
+}
+
+function adoptServer(server) {
+  SLOTS = clone(server.slots || {});
+  ADDED = clone(server.added || []);
+  SH.rev = Number(server.rev || 0);
+  SH.at = server.updatedAt || '';
+  SH.by = server.updatedBy || '';
+  BASE = { slots: clone(SLOTS), added: clone(ADDED) };
+  hydrateAdded();
+}
+
+/* source links on a custom topic are rebuilt from the urls that were typed,
+   never trusted as objects from the wire */
+function hydrateAdded() {
+  ADDED.forEach(function (o) { o.src = readSources(o.srcUrls || ''); });
+}
+
+function shareline() {
+  var n = $('#shareline');
+  if (!n) return;
+  clear(n);
+  n.hidden = false;
+  n.className = SH.on ? 'on' : (SH.note === 'unreachable' || SH.note === 'error' ? 'bad' : 'off');
+  var bits = [];
+  if (SH.on) {
+    bits.push(el('span', {}, [el('b', { text: 'Shared.' }),
+      document.createTextNode(' Beth, Christel and Chris all see this calendar and these topics.')]));
+    if (SH.at) {
+      var d = new Date(SH.at);
+      var when = isNaN(d) ? '' : fmtShort(d) + ' at ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      bits.push(el('span', { class: 'muted', text: 'Last saved ' + (SH.by ? 'by ' + SH.by + ' ' : '') + when + '.' }));
+    }
+  } else if (SH.note === 'unconfigured') {
+    bits.push(el('span', {}, [el('b', { text: 'Not shared yet.' }),
+      document.createTextNode(' Scheduling and added topics are saved in this browser only. Beth needs to finish connecting the shared store.')]));
+  } else if (SH.note === 'unreachable') {
+    bits.push(el('span', {}, [el('b', { text: 'Cannot reach the shared calendar.' }),
+      document.createTextNode(' You are seeing this browser’s last copy, and anything you change now stays here. Reload to try again.')]));
+  } else {
+    bits.push(el('span', { class: 'muted', text: 'Checking the shared calendar…' }));
+  }
+  bits.push(el('span', { class: 'sp' }));
+  if (SH.on && pass()) {
+    bits.push(el('button', {
+      type: 'button', class: 'btn sm', text: 'Forget passphrase on this device',
+      onclick: function () { lsSet('alvarez.pass', ''); toast('Forgotten. You will be asked again next time you save.'); shareline(); }
+    }));
+  }
+  bits.forEach(function (b) { n.appendChild(b); });
+}
+
+function cfgUrl() { return new URL('hub-config.json', location.href).href + '?cb=' + Date.now(); }
+
+function loadShared() {
+  return fetch(cfgUrl(), { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .catch(function () { return null; })
+    .then(function (cfg) {
+      var api = cfg && typeof cfg.api === 'string' ? cfg.api.trim() : '';
+      // https everywhere, with plain http allowed only against a local
+      // machine, which is how this gets tested before it goes out
+      var ok = /^https:\/\//.test(api) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(api);
+      if (!ok) { SH.note = 'unconfigured'; SH.loaded = true; shareline(); return; }
+      SH.api = api;
+      return fetch(api, { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+        .then(function (server) {
+          var mineSlots = Object.keys(SLOTS).length, mineAdded = ADDED.length;
+          SH.on = true; SH.note = ''; SH.loaded = true;
+          var serverEmpty = !Number(server.rev) && !Object.keys(server.slots || {}).length && !(server.added || []).length;
+          if (serverEmpty && (mineSlots || mineAdded)) {
+            // first connection, and this browser has work from before sharing
+            adoptServer(server);
+            offerUpload(mineSlots, mineAdded);
+          } else {
+            adoptServer(server);
+          }
+          cacheSave(); shareline(); redrawAll();
+        })
+        .catch(function () { SH.note = 'unreachable'; SH.loaded = true; shareline(); });
+    });
+}
+
+function offerUpload(nSlots, nAdded) {
+  var legacySlots = lsGet('alvarez.slots', {}) || {}, legacyAdded = lsGet('alvarez.added', []) || [];
+  var cached = lsGet('alvarez.cache', null);
+  if (cached && cached.slots) { legacySlots = cached.slots || {}; legacyAdded = cached.added || []; }
+  var parts = [];
+  if (nSlots) parts.push(nSlots + (nSlots === 1 ? ' scheduled post' : ' scheduled posts'));
+  if (nAdded) parts.push(nAdded + (nAdded === 1 ? ' topic you added' : ' topics you added'));
+  openModal('Move this browser’s work to the shared calendar?', function (b) {
+    b.appendChild(el('p', { text: 'The shared calendar is empty, and this browser has ' + parts.join(' and ') + ' from before it was shared. Would you like to put them there so Christel and Chris can see them?' }));
+    b.appendChild(el('p', { class: 'muted', text: 'If you say no, they stay here untouched and you can decide later.' }));
+    b.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+      el('button', {
+        type: 'button', class: 'btn pri', text: 'Yes, share them', onclick: function () {
+          SLOTS = legacySlots; ADDED = legacyAdded; hydrateAdded();
+          closeModal(); redrawAll(); save('Shared with the others.');
+        }
+      }),
+      el('button', { type: 'button', class: 'btn', text: 'No, keep them here', onclick: closeModal })
+    ]));
+  });
+}
+
+function askPass(then) {
+  openModal('Passphrase needed to save', function (b) {
+    b.appendChild(el('p', { text: 'Saving to the shared calendar needs the passphrase Beth set. It is asked for once per browser.' }));
+    var nm = el('input', { type: 'text', id: 'q-who', placeholder: 'Your name', value: who(), autocomplete: 'off' });
+    var pw = el('input', { type: 'password', id: 'q-pass', placeholder: 'Passphrase', autocomplete: 'off' });
+    b.appendChild(el('div', { class: 'fld2' }, [el('span', { class: 'lbl', text: 'Your name' }), nm]));
+    b.appendChild(el('div', { class: 'fld2' }, [el('span', { class: 'lbl', text: 'Passphrase' }), pw]));
+    b.appendChild(el('p', { style: 'font-size:12.5px;color:var(--ink3);margin:0 0 12px', text: 'Your name is only so the others can see who scheduled what.' }));
+    var act = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+      el('button', {
+        type: 'button', class: 'btn pri', text: 'Save', onclick: function () {
+          if (!pw.value) { toast('The passphrase cannot be blank.'); return; }
+          lsSet('alvarez.pass', pw.value);
+          lsSet('alvarez.who', nm.value.trim());
+          closeModal(); then();
+        }
+      }),
+      el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: function () { closeModal(); toast('Not saved.'); } })
+    ]);
+    b.appendChild(act);
+    pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); act.firstChild.click(); } });
+    setTimeout(function () { (who() ? pw : nm).focus(); }, 30);
+  });
+}
+
+/* Save the whole shared document. Called by every change. */
+function save(msg, attempt) {
+  cacheSave();
+  if (!SH.on) { if (msg) toast(msg + ' Saved in this browser only.'); return; }
+  attempt = attempt || 1;
+  if (!pass()) { askPass(function () { save(msg, attempt); }); return; }
+  if (SH.saving) { SH.pending = msg || SH.pending || ''; return; }
+  SH.saving = true;
+  fetch(SH.api, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pass: pass(), rev: SH.rev, slots: SLOTS, added: ADDED, who: who() })
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; });
+  }).then(function (res) {
+    SH.saving = false;
+    if (res.status === 200) {
+      SH.rev = Number(res.j.rev || SH.rev + 1);
+      SH.at = res.j.updatedAt || new Date().toISOString();
+      SH.by = who();
+      BASE = { slots: clone(SLOTS), added: clone(ADDED) };
+      cacheSave(); shareline();
+      if (msg) toast(msg);
+      if (SH.pending != null) { var p = SH.pending; SH.pending = null; save(p); }
+      return;
+    }
+    if (res.status === 401) {
+      lsSet('alvarez.pass', '');
+      toast('That passphrase was not right.');
+      askPass(function () { save(msg, attempt); });
+      return;
+    }
+    if (res.status === 409 && res.j && res.j.state) {
+      if (attempt >= 3) { toast('Someone else is saving at the same time. Reload and try again.'); return; }
+      rebase(res.j.state);
+      cacheSave(); shareline(); redrawAll();
+      save(msg, attempt + 1);
+      return;
+    }
+    if (res.status === 503) { toast('The shared calendar is not finished being set up yet.'); return; }
+    toast('That did not save. Your copy is safe in this browser.');
+  }).catch(function () {
+    SH.saving = false;
+    SH.on = false; SH.note = 'unreachable';
+    shareline();
+    toast('Could not reach the shared calendar. Saved in this browser only.');
+  });
+}
+
+function saveAdded(msg) { save(msg); }
+function saveSlots(msg) { save(msg); }
+
+/* a ref nobody else will pick at the same moment */
+function newRef() {
+  var taken = {};
+  allRows().forEach(function (r) { taken[get(r, 'ref')] = 1; });
+  for (var i = 0; i < 50; i++) {
+    var c = 'U' + Math.random().toString(36).slice(2, 6);
+    if (!taken[c]) return c;
+  }
+  return 'U' + Date.now().toString(36).slice(-5);
+}
+
+/* after the shared state arrives or changes under us */
+function redrawAll() {
+  try { renderOver(); } catch (e) {}
+  try { renderBank(); } catch (e) {}
+  try { if (cal.anchor) renderCal(); } catch (e) {}
+  try { navCounts(); } catch (e) {}
+}
 
 /* a custom topic becomes a row in the same shape as the baseline ones */
 function toRow(o) {
@@ -572,7 +864,7 @@ function card(row) {
         get(row, 'risk') ? el('span', { class: 'pill r' + get(row, 'risk'), text: RISK[get(row, 'risk')] + ' risk' }) : null,
         el('span', { class: 'pill', text: D.cats[get(row, 'cat')][1] })])]),
     el('button', { class: 'starbtn', type: 'button', 'aria-pressed': starred ? 'true' : 'false',
-      title: starred ? 'Remove from your shortlist' : 'Add to your shortlist',
+      title: (starred ? 'Remove from your shortlist' : 'Add to your shortlist') + '. Your shortlist is personal and stays on this device.',
       onclick: function () {
         if (SL[ref]) delete SL[ref]; else SL[ref] = 1;
         saveSL(); renderBank(); },
@@ -605,7 +897,7 @@ function card(row) {
       onclick: function () {
         ADDED = ADDED.filter(function (o) { return o.ref !== ref; });
         Object.keys(SLOTS).forEach(function (k) { if (SLOTS[k].ref === ref) delete SLOTS[k]; });
-        saveAdded(); saveSlots(); renderBank(); navCounts(); toast('Removed from your bank.');
+        saveAdded(); saveSlots(); renderBank(); navCounts(); toast('Removed from the bank.');
       } }) : null]));
   c.appendChild(bd);
   return c;
@@ -812,7 +1104,7 @@ function newSlot(dateKey, exec) {
         if (!sel.value) { toast('Pick a topic first.'); return; }
         var row = rowByRef(sel.value); if (!row) return;
         var id = 'S' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        SLOTS[id] = { id: id, ref: sel.value, exec: ex.value, date: dt.value, title: get(row, 'title'), status: 'Planned' };
+        SLOTS[id] = { id: id, ref: sel.value, exec: ex.value, date: dt.value, title: get(row, 'title'), status: 'Planned', by: who() };
         saveSlots(); closeModal(); renderCal(); navCounts(); toast('Scheduled for ' + fmtShort(pymd(dt.value)) + '.');
       } }),
       el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: closeModal })]));
@@ -959,19 +1251,19 @@ function showDupes(list, msg) {
       $('#addform').dataset.forced = '1';
       return;
     }
-    var n = ADDED.length + 1;
     ADDED.push({
-      ref: 'U' + String(n).padStart(2, '0'),
+      ref: newRef(),
       title: title, hook: $('#a-hook').value.trim(), angle: $('#a-angle').value.trim(),
       audience: $('#a-aud').value.trim(), format: $('#a-fmt').value.trim(), context: $('#a-ctx').value.trim(),
       voice: Number($('#a-voice').value), risk: Number($('#a-risk').value), cat: Number($('#a-cat').value || 0),
-      srcUrls: $('#a-src').value.trim(), src: readSources($('#a-src').value)
+      srcUrls: $('#a-src').value.trim(), src: readSources($('#a-src').value),
+      addedBy: who(), addedAt: new Date().toISOString()
     });
     saveAdded();
     $('#addform').reset(); delete $('#addform').dataset.forced; clear($('#a-dupe'));
     $('#addwrap').classList.remove('open');
     renderOver(); renderBank(); navCounts();
-    toast('Added to your bank.');
+    toast('Added to the bank.');
   });
 
   // calendar controls
@@ -1009,12 +1301,23 @@ function showDupes(list, msg) {
     if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
   } catch (e) {}
 
-  // rebuild any source links the user saved on an earlier visit
-  ADDED.forEach(function (o) { o.src = readSources(o.srcUrls || ''); });
+  // rebuild any source links from the urls that were typed
+  hydrateAdded();
 
   buildNav(); renderOver(); renderBank(); renderSrc();
   var h = location.hash.slice(1);
   go(VIEWS.some(function (v) { return v[0] === h; }) ? h : 'over');
+
+  // so a link someone sends with #cal on the end lands on the right tab, and
+  // so the back button works
+  window.addEventListener('hashchange', function () {
+    var x = location.hash.slice(1);
+    if (x && x !== state.view && VIEWS.some(function (v) { return v[0] === x; })) go(x);
+  });
+
+  // show this browser's copy straight away, then catch up with the shared one
+  shareline();
+  loadShared();
 })();
 </script>
 </body>
