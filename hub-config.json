@@ -1,0 +1,4 @@
+{
+  "_what": "Where the dashboard finds its shared calendar. Paste the Netlify address into api below, keeping the /api/state on the end. Until it is filled in, the dashboard works as a reference and saves only in each person’s own browser.",
+  "api": ""
+}
