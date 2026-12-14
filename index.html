@@ -167,7 +167,7 @@ body{background:var(--paper);color:var(--ink);
 .ck .when.nxt{background:var(--mine);border-color:var(--mine);color:#fff}
 .ck .when.ong{background:var(--wait);border-color:var(--wait);color:#fff}
 .hand .w-h{background:rgba(255,255,255,.07);color:var(--gold);border:1px solid rgba(232,181,74,.45)}
-</style>
+</style><link rel="stylesheet" href="https://mellow-frangollo-e5d43a.netlify.app/client.css">
 </head>
 <body>
 <div class="shell">
@@ -177,7 +177,7 @@ body{background:var(--paper);color:var(--ink);
   <button data-v="week"><span class="ic">&#9638;</span>This week<span class="badge">30</span></button>
   <button data-v="master"><span class="ic">&#9636;</span>All tasks<span class="badge">131</span></button>
   <button data-v="rem"><span class="ic">&#9719;</span>Reminders<span class="badge">22</span></button>
-  <div class="railfoot">Generated from the<br>Top of Week Kick Off<br>Mon 23 Nov</div>
+  <button data-v="done"><span class="ic">✓</span>Completed<span class="badge" id="done-badge"></span></button><div class="railfoot">Generated from the<br>Top of Week Kick Off<br>Mon 23 Nov</div>
 </nav>
 <main class="main">
 
@@ -215,47 +215,6 @@ body{background:var(--paper);color:var(--ink);
 
 </main>
 </div>
-<script>
-(function(){
-  var btns=[].slice.call(document.querySelectorAll('.rail button'));
-  var views=['day','week','master','rem'];
-  function show(v){
-    btns.forEach(function(b){b.classList.toggle('on',b.dataset.v===v);});
-    views.forEach(function(k){document.getElementById('v-'+k).classList.toggle('on',k===v);});
-    try{localStorage.setItem('afdash-view',v);}catch(e){}
-    window.scrollTo(0,0);
-  }
-  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.v);});});
-  var start='day';
-  try{var s=localStorage.getItem('afdash-view'); if(s&&views.indexOf(s)>-1) start=s;}catch(e){}
-  show(start);
-
-  var KEY='afdash-ticks-2026-11-23', st={};
-  try{st=JSON.parse(localStorage.getItem(KEY)||'{}');}catch(e){}
-  var all=[].slice.call(document.querySelectorAll('.ck input'));
-  function upd(){
-    [['cnt-c','c'],['cnt-b','b']].forEach(function(p){});
-    document.querySelectorAll('.pri').forEach(function(panel){
-      var bs=[].slice.call(panel.querySelectorAll('.ck input'));
-      var n=bs.filter(function(b){return b.checked;}).length;
-      var el=panel.querySelector('.cnt');
-      if(el) el.textContent=n+' of '+bs.length+' done';
-    });
-    var n=all.filter(function(b){return b.checked;}).length;
-    var h=document.getElementById('day-prog');
-    if(h) h.textContent=n+' of '+all.length+' done';
-  }
-  all.forEach(function(b){
-    var k=b.getAttribute('data-k');
-    if(st[k]) b.checked=true;
-    b.addEventListener('change',function(){
-      st[k]=b.checked;
-      try{localStorage.setItem(KEY,JSON.stringify(st));}catch(e){}
-      upd();
-    });
-  });
-  upd();
-})();
-</script>
+<section class="view" id="v-done"><h1 class="title">Completed work</h1><div class="done-head"><p class="sh">What the two of you have finished, read live from the Notion board. Items stay here rather than being deleted.</p><span class="done-count"></span></div><div class="done-body"></div></section><script src="https://mellow-frangollo-e5d43a.netlify.app/client.js"></script>
 </body>
 </html>
