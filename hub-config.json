@@ -1,4 +1,6 @@
 {
   "_what": "Where the dashboard finds its shared calendar. Paste the Netlify address into api below, keeping the /api/state on the end. Until it is filled in, the dashboard works as a reference and saves only in each person’s own browser.",
-  "api": ""
+  "api": "",
+  "contentApi": "",
+  "_contentApi": "Where the content calendar reads and writes. Paste the content API address here, keeping /api/content on the end. Until it is filled in the calendar shows nothing and says so."
 }
