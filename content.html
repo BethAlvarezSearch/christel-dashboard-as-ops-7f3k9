@@ -352,9 +352,27 @@ section[hidden]{display:none}
   .mini.isdraft{border-color:#bfe0c8}
   .mini.isreview{border-color:#f0d9a8}
   .mideas{margin-top:14px}
-  @media(max-width:900px){.swim{grid-template-columns:1fr}.cctwo{grid-template-columns:1fr}
-    .mgrid{grid-template-columns:1fr}.mhc{display:none}.mcell.out{display:none}
-    .mcell{min-height:0}.mini .what{white-space:normal}}
+  /* A Notion embed is a good deal narrower than a browser window. The month has
+     to stay seven columns there: one day a row stops it reading as a calendar at
+     all, which is the whole point of the view. So it tightens rather than stacks. */
+  @media(max-width:900px){
+    .swim{grid-template-columns:1fr}.cctwo{grid-template-columns:1fr}
+    .mgrid{gap:4px}
+    .mcell{min-height:64px;padding:3px;border-radius:7px;gap:3px}
+    .mhc{font-size:8.5px;padding:0 0 2px 1px}
+    .mnum{font-size:10px;padding:0 1px 1px}
+    .mini{padding:3px 4px;flex-direction:column;align-items:flex-start;gap:0}
+    .mini .who{font-size:8px;letter-spacing:.02em}
+    .mini .what{font-size:10px;line-height:1.25;white-space:normal;overflow:hidden;
+                display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+    .ccadd{font-size:12px;padding:1px 0}
+  }
+  /* Below this a seven column grid genuinely cannot be read, so let it scroll
+     sideways rather than turning into a list. */
+  @media(max-width:470px){
+    #cc-body{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .mgrid{min-width:440px}
+  }
 </style><div id="cc-line" class="cc-line">Loading the calendar...</div><div class="calbar"><span class="calrange" id="cc-range"></span><div class="seg"><button type="button" id="cc-month" aria-pressed="true">Month</button><button type="button" id="cc-week" aria-pressed="false">Week</button><button type="button" id="cc-list" aria-pressed="false">All scheduled</button></div><select id="cc-owner" class="ccfield" style="width:auto"><option value="">Everyone</option><option value="Christel">Christel</option><option value="Chris">Chris</option><option value="Sanchit">Sanchit</option><option value="Beth">Beth</option><option value="Shared">Shared</option></select><div class="seg"><button type="button" id="cc-prev">&#8249;</button><button type="button" id="cc-today">Today</button><button type="button" id="cc-next">&#8250;</button></div><button type="button" class="btn primary" id="cc-new">New content</button></div><div id="cc-body"></div></section><section id="v-src" class="pad" hidden>
   <style>
   .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
