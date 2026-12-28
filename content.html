@@ -331,8 +331,31 @@ section[hidden]{display:none}
          border-radius:7px;font-size:13px;margin-bottom:11px}
   .ccassets{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
   .muted.small{font-size:12px}
-  @media(max-width:900px){.swim{grid-template-columns:1fr}.cctwo{grid-template-columns:1fr}}
-</style><div id="cc-line" class="cc-line">Loading the calendar...</div><div class="calbar"><span class="calrange" id="cc-range"></span><div class="seg"><button type="button" id="cc-week" aria-pressed="true">Week</button><button type="button" id="cc-list" aria-pressed="false">All scheduled</button></div><select id="cc-owner" class="ccfield" style="width:auto"><option value="">Everyone</option><option value="Christel">Christel</option><option value="Chris">Chris</option><option value="Sanchit">Sanchit</option><option value="Beth">Beth</option><option value="Shared">Shared</option></select><div class="seg"><button type="button" id="cc-prev">&#8249;</button><button type="button" id="cc-today">This week</button><button type="button" id="cc-next">&#8250;</button></div><button type="button" class="btn primary" id="cc-new">New content</button></div><div id="cc-body"></div></section><section id="v-src" class="pad" hidden>
+  /* month view: a plain seven-column grid, owners shown on the cards rather
+     than as lanes, since twelve lanes a month would not fit on a screen */
+  .mgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .mhc{font:500 9.5px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+       color:var(--ink3);padding:0 0 3px 2px}
+  .mcell{padding:5px;border:1px solid var(--line);border-radius:9px;background:var(--surface);
+         min-height:92px;display:flex;flex-direction:column;gap:4px}
+  .mcell.out{opacity:.4}
+  .mcell.istoday{border-color:var(--accent)}
+  .mnum{font:500 11px/1 var(--mono);color:var(--ink3);padding:1px 2px 2px}
+  .mcell.istoday .mnum{color:var(--accent)}
+  .mini{padding:4px 6px;border-radius:6px;background:var(--bg);border:1px solid var(--line);
+        cursor:pointer;display:flex;gap:5px;align-items:baseline;line-height:1.3}
+  .mini:hover{border-color:var(--accent)}
+  .mini .who{font:500 9px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase;
+             color:var(--ink3);flex:none}
+  .mini .what{font-size:11.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;
+              white-space:nowrap}
+  .mini.isdraft{border-color:#bfe0c8}
+  .mini.isreview{border-color:#f0d9a8}
+  .mideas{margin-top:14px}
+  @media(max-width:900px){.swim{grid-template-columns:1fr}.cctwo{grid-template-columns:1fr}
+    .mgrid{grid-template-columns:1fr}.mhc{display:none}.mcell.out{display:none}
+    .mcell{min-height:0}.mini .what{white-space:normal}}
+</style><div id="cc-line" class="cc-line">Loading the calendar...</div><div class="calbar"><span class="calrange" id="cc-range"></span><div class="seg"><button type="button" id="cc-month" aria-pressed="true">Month</button><button type="button" id="cc-week" aria-pressed="false">Week</button><button type="button" id="cc-list" aria-pressed="false">All scheduled</button></div><select id="cc-owner" class="ccfield" style="width:auto"><option value="">Everyone</option><option value="Christel">Christel</option><option value="Chris">Chris</option><option value="Sanchit">Sanchit</option><option value="Beth">Beth</option><option value="Shared">Shared</option></select><div class="seg"><button type="button" id="cc-prev">&#8249;</button><button type="button" id="cc-today">Today</button><button type="button" id="cc-next">&#8250;</button></div><button type="button" class="btn primary" id="cc-new">New content</button></div><div id="cc-body"></div></section><section id="v-src" class="pad" hidden>
   <style>
   .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
   @media (max-width:860px){.sgrid{grid-template-columns:1fr}}
@@ -401,8 +424,8 @@ var CC = {
   error: '',
   gated: false,
   at: '',
-  anchor: null,     // Monday of the week on screen
-  mode: 'week',
+  anchor: null,     // Monday of the week on screen, or any day of the month on screen
+  mode: 'month',
   owner: ''         // '' is everyone
 };
 
@@ -498,6 +521,8 @@ function ccYmd(d) {
 function ccAdd(d, n) {
   var x = new Date(d); x.setDate(x.getDate() + n); return x;
 }
+var CC_MON = ['January','February','March','April','May','June',
+              'July','August','September','October','November','December'];
 function ccShort(d) {
   return d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
 }
@@ -547,6 +572,24 @@ function ccCard(it) {
   return card;
 }
 
+/*
+  A month cell is too small for the full card, so this is the short form: who it
+  belongs to and the title, with the border carrying the status. Clicking opens
+  the same editor, so nothing is lost by the smaller shape.
+*/
+function ccMini(it) {
+  var cls = 'mini';
+  if (it.publishing === 'Drafted' || it.publishing === 'Scheduled' || it.publishing === 'Posted') cls += ' isdraft';
+  if (it.approval === 'In review' || it.approval === 'Changes requested') cls += ' isreview';
+  var row = el('div', { class: cls, title: (it.owner ? it.owner + ' - ' : '') + (it.title || 'Untitled') });
+  // not an abbreviation: Christel and Chris both shorten to the same two letters,
+  // and mixing up whose post it is would be the one mistake this view must not make
+  row.appendChild(el('span', { class: 'who', text: it.owner || 'Unassigned' }));
+  row.appendChild(el('span', { class: 'what', text: it.title || 'Untitled' }));
+  row.onclick = function () { ccEditor(it); };
+  return row;
+}
+
 /* ---- the grid ---- */
 function ccRender() {
   var host = document.getElementById('cc-body');
@@ -564,7 +607,51 @@ function ccRender() {
       return CC.items.some(function (it) { return it.owner === o; });
     });
 
-  if (CC.mode === 'week') {
+  if (CC.mode === 'month') {
+    var first = new Date(CC.anchor.getFullYear(), CC.anchor.getMonth(), 1, 12);
+    var gridStart = ccWeekStart(first);
+    var rm = document.getElementById('cc-range');
+    if (rm) rm.textContent = CC_MON[first.getMonth()] + ' ' + first.getFullYear();
+
+    var mg = el('div', { class: 'mgrid' });
+    ['MON','TUE','WED','THU','FRI','SAT','SUN'].forEach(function (n) {
+      mg.appendChild(el('div', { class: 'mhc', text: n }));
+    });
+    // six rows always, so the grid does not jump height from month to month
+    for (var c = 0; c < 42; c++) {
+      (function (c) {
+        var d = ccAdd(gridStart, c), k = ccYmd(d);
+        var out = d.getMonth() !== first.getMonth();
+        var cell = el('div', { class: 'mcell' + (out ? ' out' : '') + (k === today ? ' istoday' : '') });
+        cell.appendChild(el('div', { class: 'mnum', text: String(d.getDate()) }));
+        var any = CC.items.filter(function (it) {
+          return it.date === k && (!CC.owner || it.owner === CC.owner);
+        }).sort(function (a, b) { return (a.owner || '').localeCompare(b.owner || ''); });
+        any.forEach(function (it) { cell.appendChild(ccMini(it)); });
+        var add = el('button', { class: 'ccadd', type: 'button', text: '+',
+                                 title: 'Add content for ' + ccShort(d) });
+        add.onclick = function () { ccEditor(null, k, CC.owner || null); };
+        cell.appendChild(add);
+        mg.appendChild(cell);
+      })(c);
+    }
+    host.appendChild(mg);
+
+    // undated ideas have no cell to sit in, so they go underneath
+    var mi = CC.items.filter(function (it) { return !it.date && (!CC.owner || it.owner === CC.owner); });
+    if (mi.length) {
+      var wrap = el('div', { class: 'mideas' });
+      wrap.appendChild(el('div', { class: 'ccday', text: 'Ideas, no date yet' }));
+      var ml = el('div', { class: 'cclist' });
+      mi.forEach(function (it) {
+        var row = ccCard(it);
+        row.insertBefore(el('span', { class: 'ccowner', text: it.owner || 'Unassigned' }), row.firstChild);
+        ml.appendChild(row);
+      });
+      wrap.appendChild(ml);
+      host.appendChild(wrap);
+    }
+  } else if (CC.mode === 'week') {
     var ws = ccWeekStart(CC.anchor);
     var r = document.getElementById('cc-range');
     if (r) r.textContent = ccShort(ws) + ' to ' + ccShort(ccAdd(ws, 6)) + ', ' + ccAdd(ws, 6).getFullYear();
@@ -802,13 +889,23 @@ function ccInit() {
   var prev = document.getElementById('cc-prev');
   var next = document.getElementById('cc-next');
   var today = document.getElementById('cc-today');
+  var mo = document.getElementById('cc-month');
   var wk = document.getElementById('cc-week');
   var ls = document.getElementById('cc-list');
   var own = document.getElementById('cc-owner');
   var add = document.getElementById('cc-new');
-  if (prev) prev.onclick = function () { CC.anchor = ccAdd(ccWeekStart(CC.anchor || new Date()), -7); ccRender(); };
-  if (next) next.onclick = function () { CC.anchor = ccAdd(ccWeekStart(CC.anchor || new Date()), 7); ccRender(); };
+  // the arrows step by whatever is on screen: a month in month view, a week in week view
+  function ccStep(n) {
+    var a = CC.anchor || new Date();
+    CC.anchor = CC.mode === 'month'
+      ? new Date(a.getFullYear(), a.getMonth() + n, 1, 12)
+      : ccAdd(ccWeekStart(a), n * 7);
+    ccRender();
+  }
+  if (prev) prev.onclick = function () { ccStep(-1); };
+  if (next) next.onclick = function () { ccStep(1); };
   if (today) today.onclick = function () { CC.anchor = ccWeekStart(new Date()); ccRender(); };
+  if (mo) mo.onclick = function () { CC.mode = 'month'; ccModeBtns(); ccRender(); };
   if (wk) wk.onclick = function () { CC.mode = 'week'; ccModeBtns(); ccRender(); };
   if (ls) ls.onclick = function () { CC.mode = 'list'; ccModeBtns(); ccRender(); };
   if (own) own.onchange = function () { CC.owner = own.value; ccRender(); };
@@ -819,8 +916,13 @@ function ccInit() {
   window.addEventListener('focus', function () { if (state.view === 'cal') ccLoad().then(ccRender); });
 }
 function ccModeBtns() {
+  var mo = document.getElementById('cc-month');
   var wk = document.getElementById('cc-week'), ls = document.getElementById('cc-list');
+  if (mo) mo.setAttribute('aria-pressed', CC.mode === 'month' ? 'true' : 'false');
   if (wk) wk.setAttribute('aria-pressed', CC.mode === 'week' ? 'true' : 'false');
+  var nav = document.getElementById('cc-prev');
+  nav = nav && nav.parentNode;
+  if (nav) nav.style.display = CC.mode === 'list' ? 'none' : '';
   if (ls) ls.setAttribute('aria-pressed', CC.mode === 'list' ? 'true' : 'false');
 }
 
