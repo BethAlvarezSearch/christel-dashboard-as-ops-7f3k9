@@ -352,6 +352,10 @@ section[hidden]{display:none}
   .mini.isdraft{border-color:#bfe0c8}
   .mini.isreview{border-color:#f0d9a8}
   .mideas{margin-top:14px}
+  .ccearlier{display:block;margin:0 0 9px;border:1px dashed var(--line2);background:transparent;
+             color:var(--ink3);border-radius:7px;cursor:pointer;font:500 11px/1 var(--mono);
+             letter-spacing:.04em;padding:6px 10px}
+  .ccearlier:hover{border-color:var(--accent);color:var(--accent)}
   /* A Notion embed is a good deal narrower than a browser window. The month has
      to stay seven columns there: one day a row stops it reading as a calendar at
      all, which is the whole point of the view. So it tightens rather than stacks. */
@@ -444,6 +448,7 @@ var CC = {
   at: '',
   anchor: null,     // Monday of the week on screen, or any day of the month on screen
   mode: 'month',
+  showPast: false, // whether a current month shows the weeks already gone
   owner: ''         // '' is everyone
 };
 
@@ -631,28 +636,55 @@ function ccRender() {
     var rm = document.getElementById('cc-range');
     if (rm) rm.textContent = CC_MON[first.getMonth()] + ' ' + first.getFullYear();
 
+    /*
+      In the month we are actually in, weeks that have wholly gone by are left
+      out. Nobody schedules into a fortnight ago, and three dead rows pushed the
+      weeks that matter off the bottom of a Notion embed. Past months reached on
+      purpose still show whole, and nothing is hidden without a way back to it.
+    */
+    var nowM = new Date();
+    var isThisMonth = first.getFullYear() === nowM.getFullYear()
+                   && first.getMonth() === nowM.getMonth();
+    var rows = [0, 1, 2, 3, 4, 5], hiddenRows = 0;
+    if (isThisMonth && !CC.showPast) {
+      rows = rows.filter(function (w) {
+        var keep = ccYmd(ccAdd(gridStart, w * 7 + 6)) >= today;
+        if (!keep) hiddenRows++;
+        return keep;
+      });
+    }
+    if (!rows.length) { rows = [0, 1, 2, 3, 4, 5]; hiddenRows = 0; }
+
+    if (hiddenRows) {
+      var more = el('button', { class: 'ccearlier', type: 'button',
+        text: 'Show earlier in ' + CC_MON[first.getMonth()] });
+      more.onclick = function () { CC.showPast = true; ccRender(); };
+      host.appendChild(more);
+    }
+
     var mg = el('div', { class: 'mgrid' });
     ['MON','TUE','WED','THU','FRI','SAT','SUN'].forEach(function (n) {
       mg.appendChild(el('div', { class: 'mhc', text: n }));
     });
-    // six rows always, so the grid does not jump height from month to month
-    for (var c = 0; c < 42; c++) {
-      (function (c) {
-        var d = ccAdd(gridStart, c), k = ccYmd(d);
-        var out = d.getMonth() !== first.getMonth();
-        var cell = el('div', { class: 'mcell' + (out ? ' out' : '') + (k === today ? ' istoday' : '') });
-        cell.appendChild(el('div', { class: 'mnum', text: String(d.getDate()) }));
-        var any = CC.items.filter(function (it) {
-          return it.date === k && (!CC.owner || it.owner === CC.owner);
-        }).sort(function (a, b) { return (a.owner || '').localeCompare(b.owner || ''); });
-        any.forEach(function (it) { cell.appendChild(ccMini(it)); });
-        var add = el('button', { class: 'ccadd', type: 'button', text: '+',
-                                 title: 'Add content for ' + ccShort(d) });
-        add.onclick = function () { ccEditor(null, k, CC.owner || null); };
-        cell.appendChild(add);
-        mg.appendChild(cell);
-      })(c);
-    }
+    rows.forEach(function (w) {
+      for (var i = 0; i < 7; i++) {
+        (function (c) {
+          var d = ccAdd(gridStart, c), k = ccYmd(d);
+          var out = d.getMonth() !== first.getMonth();
+          var cell = el('div', { class: 'mcell' + (out ? ' out' : '') + (k === today ? ' istoday' : '') });
+          cell.appendChild(el('div', { class: 'mnum', text: String(d.getDate()) }));
+          var any = CC.items.filter(function (it) {
+            return it.date === k && (!CC.owner || it.owner === CC.owner);
+          }).sort(function (a, b) { return (a.owner || '').localeCompare(b.owner || ''); });
+          any.forEach(function (it) { cell.appendChild(ccMini(it)); });
+          var add = el('button', { class: 'ccadd', type: 'button', text: '+',
+                                   title: 'Add content for ' + ccShort(d) });
+          add.onclick = function () { ccEditor(null, k, CC.owner || null); };
+          cell.appendChild(add);
+          mg.appendChild(cell);
+        })(w * 7 + i);
+      }
+    });
     host.appendChild(mg);
 
     // undated ideas have no cell to sit in, so they go underneath
@@ -918,11 +950,12 @@ function ccInit() {
     CC.anchor = CC.mode === 'month'
       ? new Date(a.getFullYear(), a.getMonth() + n, 1, 12)
       : ccAdd(ccWeekStart(a), n * 7);
+    CC.showPast = false;
     ccRender();
   }
   if (prev) prev.onclick = function () { ccStep(-1); };
   if (next) next.onclick = function () { ccStep(1); };
-  if (today) today.onclick = function () { CC.anchor = ccWeekStart(new Date()); ccRender(); };
+  if (today) today.onclick = function () { CC.anchor = ccWeekStart(new Date()); CC.showPast = false; ccRender(); };
   if (mo) mo.onclick = function () { CC.mode = 'month'; ccModeBtns(); ccRender(); };
   if (wk) wk.onclick = function () { CC.mode = 'week'; ccModeBtns(); ccRender(); };
   if (ls) ls.onclick = function () { CC.mode = 'list'; ccModeBtns(); ccRender(); };
